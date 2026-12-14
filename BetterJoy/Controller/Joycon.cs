@@ -2514,7 +2514,11 @@ public class Joycon
             return null;
         }
 
-        for (int tries = 0; tries < 10; tries++)
+        // Wait by time, not by number of reports: when the controller is
+        // already streaming standard reports (0x30, 60-120 Hz) a fixed number
+        // of reads can expire before the reply arrives.
+        long deadline = Environment.TickCount64 + ResponseTimeoutMs;
+        do
         {
             length = Read(responseBuf); //Returns < 1 on error, 0 on timeout
 
@@ -2534,7 +2538,7 @@ public class Joycon
 
                 return response;
             }
-        }
+        } while (Environment.TickCount64 < deadline);
 
         DebugPrint("No response.", DebugType.Comms);
 
@@ -2722,6 +2726,9 @@ public class Joycon
         }
     }
 
+    // Same worst case as the previous 10 reads x 100 ms when the device is silent.
+    private const int ResponseTimeoutMs = 1000;
+
     private int Read(Span<byte> response)
     {
         if (response.Length < ReportLength)
@@ -2805,9 +2812,9 @@ public class Joycon
             return 0;
         }
 
-        int tries = 0;
         int length;
         bool responseFound;
+        long deadline = Environment.TickCount64 + ResponseTimeoutMs;
 
         do
         {
@@ -2818,9 +2825,7 @@ public class Joycon
             {
                 DebugPrint($"USB command read error: {ErrorMessage()}", DebugType.Comms);
             }
-
-            ++tries;
-        } while (tries < 10 && !responseFound && length >= 0);
+        } while (Environment.TickCount64 < deadline && !responseFound && length >= 0);
 
         if (!responseFound)
         {
