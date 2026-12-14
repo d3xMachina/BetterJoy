@@ -487,9 +487,14 @@ public class Joycon
                 GetMAC();
             }
 
-            // set report mode to simple HID mode (fix SPI read not working when controller is already initialized)
+            // Put the controller in a known report mode before reading the calibration
+            // (it may still be streaming from a previous session).
+            // Over USB use the standard full mode we end up in anyway: some Pro
+            // Controllers acknowledge simple HID mode (0x3F) over USB and then stop
+            // answering every subcommand, so the calibration can never be read.
+            // Replies are waited for by deadline, so the 0x30 stream does not starve them.
             // do not always send a response so we don't check if there is one
-            SetReportMode(InputReportMode.SimpleHID, false);
+            SetReportMode(IsUSB ? InputReportMode.StandardFull : InputReportMode.SimpleHID, false);
 
             SetLowPowerState(false);
 
@@ -893,10 +898,13 @@ public class Joycon
             {
                 //SetMotion(false);
                 //SetRumble(false);
-                var sent = Retry(() => SetReportMode(InputReportMode.SimpleHID));
+                // Turn the LEDs off before leaving standard mode: some controllers
+                // stop answering subcommands once in simple HID mode, which made
+                // every SetPlayerLED retry time out.
+                var sent = Retry(() => SetPlayerLED(0));
                 if (sent)
                 {
-                    Retry(() => SetPlayerLED(0));
+                    Retry(() => SetReportMode(InputReportMode.SimpleHID));
                 }
 
                 // Commented because you need to restart the controller to reconnect in usb again with the following
