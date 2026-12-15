@@ -931,10 +931,22 @@ public class Joycon
             }
         }
 
+        // Read is blocking, interrupt it to close the ReceiveReports thread
+        if (_device.IsValid)
+        {
+            _device.InterruptRead(true);
+        }
+
         if (waitThreads)
         {
             _receiveReportsThread?.Join();
             _sendCommandsThread?.Join();
+
+            // Allow reads on the device again
+            if (_device.IsValid)
+            {
+                _device.InterruptRead(false);
+            }
 
             lock (_ctsCommunicationsLock)
             {
@@ -993,7 +1005,7 @@ public class Joycon
         }
 
         // The controller should report back at 60hz or between 60-120hz for the Pro Controller in USB
-        var length = Read(buf);
+        var length = BlockingRead(buf);
 
         if (length < 0)
         {
@@ -1727,6 +1739,7 @@ public class Joycon
         Stopwatch timeSinceError = new();
         Stopwatch timeSinceRequest = new();
         int reconnectAttempts = 0;
+        ReceiveError error = ReceiveError.None;
 
         // For motion timestamp calculation
         _avgReceiveDeltaMs.Clear();
@@ -1742,6 +1755,12 @@ public class Joycon
             {
                 Thread.Sleep(10);
                 continue;
+            }
+
+            if (error == ReceiveError.ReadError)
+            {
+                Thread.Sleep(10); // to avoid spin
+                error = ReceiveError.None;
             }
 
             // Requests here since we need to read and write, otherwise not thread safe
@@ -1841,7 +1860,7 @@ public class Joycon
             }
 
             // Receive controller data
-            var error = ReceiveRaw(buf);
+            error = ReceiveRaw(buf);
 
             switch (error)
             {
@@ -1866,13 +1885,8 @@ public class Joycon
                     Drop(true, false);
                     break;
                 default:
+                    // No data read, read error, invalid packet or interrupt
                     timeSinceError.Start();
-
-                    // No data read, read error or invalid packet
-                    if (error == ReceiveError.ReadError)
-                    {
-                        Thread.Sleep(5); // to avoid spin
-                    }
                     break;
             }
         }
@@ -2722,7 +2736,7 @@ public class Joycon
         }
     }
 
-    private int Read(Span<byte> response)
+    private int ReadImpl(Span<byte> response, int timeoutMilliseconds)
     {
         if (response.Length < ReportLength)
         {
@@ -2734,8 +2748,17 @@ public class Joycon
             return DeviceErroredCode;
         }
 
-        return _device.ReadTimeout(response, ReportLength, 100); // don't set the timeout lower than 100 or might not always work
+        if (timeoutMilliseconds < 0)
+        {
+            timeoutMilliseconds = -1; // blocking read
+        }
+
+        return _device.ReadTimeout(response, ReportLength, timeoutMilliseconds);
     }
+
+    private int BlockingRead(Span<byte> response) => ReadImpl(response, -1);
+
+    private int Read(Span<byte> response) => ReadImpl(response, 100);
 
     private int Write(ReadOnlySpan<byte> command)
     {

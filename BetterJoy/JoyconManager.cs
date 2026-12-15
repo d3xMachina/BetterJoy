@@ -305,8 +305,6 @@ public class JoyconManager
             return;
         }
 
-        device.SetNonBlocking(1);
-
         var index = GetControllerIndex(type);
         var name = Joycon.GetControllerName(type);
         _logger?.Log($"[P{index + 1}] {name} connected.");

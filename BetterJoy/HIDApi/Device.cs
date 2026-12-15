@@ -47,9 +47,21 @@ public sealed class Device : IDisposable
         return Native.NativeMethods.Read(_deviceHandle, ref MemoryMarshal.GetReference(data), (nuint)length);
     }
 
-    public int SetNonBlocking(int nonblock)
+    public void InterruptRead(bool enable)
     {
-        return Native.NativeMethods.SetNonBlocking(_deviceHandle, nonblock);
+        if (enable)
+        {
+            Native.NativeMethods.ReadInterrupt(_deviceHandle);
+        }
+        else
+        {
+            Native.NativeMethods.ReadClearInterrupt(_deviceHandle);
+        }
+    }
+
+    public int SetNonBlocking(bool nonblock)
+    {
+        return Native.NativeMethods.SetNonBlocking(_deviceHandle, nonblock ? 1 : 0);
     }
 
     public int SendFeatureReport(ReadOnlySpan<byte> data, int length)

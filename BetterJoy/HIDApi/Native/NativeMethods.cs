@@ -34,6 +34,12 @@ internal static partial class NativeMethods
     [LibraryImport(Dll, EntryPoint = "hid_read")]
     public static partial int Read(IntPtr device, ref byte data, nuint length);
 
+    [LibraryImport(Dll, EntryPoint = "hid_read_interrupt")]
+    public static partial void ReadInterrupt(IntPtr device);
+
+    [LibraryImport(Dll, EntryPoint = "hid_read_clear_interrupt")]
+    public static partial void ReadClearInterrupt(IntPtr device);
+
     [LibraryImport(Dll, EntryPoint = "hid_set_nonblocking")]
     public static partial int SetNonBlocking(IntPtr device, int nonblock);
 
