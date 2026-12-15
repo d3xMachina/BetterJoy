@@ -112,6 +112,8 @@ public class Joycon
     private const int DeviceErroredCode = -100; // custom error
 
     private const int ReportLength = 49;
+    private const int ResponseTimeoutMs = 1000;
+
     private readonly int _CommandLength;
     private readonly int _MixedComsLength; // when the buffer is used for both read and write to hid
 
@@ -487,15 +489,7 @@ public class Joycon
                 GetMAC();
             }
 
-            // Put the controller in a known report mode before reading the calibration
-            // (it may still be streaming from a previous session).
-            // Over USB use the standard full mode we end up in anyway: some Pro
-            // Controllers acknowledge simple HID mode (0x3F) over USB and then stop
-            // answering every subcommand, so the calibration can never be read.
-            // Replies are waited for by deadline, so the 0x30 stream does not starve them.
-            // do not always send a response so we don't check if there is one
-            SetReportMode(IsUSB ? InputReportMode.StandardFull : InputReportMode.SimpleHID, false);
-
+            SetReportMode(InputReportMode.StandardFull, false);
             SetLowPowerState(false);
 
             //Make sure we're not actually a retro controller
@@ -514,8 +508,6 @@ public class Joycon
             SetLEDByPlayerNum(PadId);
 
             SetFeatures();
-
-            SetReportMode(InputReportMode.StandardFull);
 
             State = Status.Attached;
 
@@ -2522,10 +2514,7 @@ public class Joycon
             return null;
         }
 
-        // Wait by time, not by number of reports: when the controller is
-        // already streaming standard reports (0x30, 60-120 Hz) a fixed number
-        // of reads can expire before the reply arrives.
-        long deadline = Environment.TickCount64 + ResponseTimeoutMs;
+        long writeTs = Stopwatch.GetTimestamp();
         do
         {
             length = Read(responseBuf); //Returns < 1 on error, 0 on timeout
@@ -2546,7 +2535,7 @@ public class Joycon
 
                 return response;
             }
-        } while (Environment.TickCount64 < deadline);
+        } while (Stopwatch.GetElapsedTime(writeTs).TotalMilliseconds < ResponseTimeoutMs);
 
         DebugPrint("No response.", DebugType.Comms);
 
@@ -2734,9 +2723,6 @@ public class Joycon
         }
     }
 
-    // Same worst case as the previous 10 reads x 100 ms when the device is silent.
-    private const int ResponseTimeoutMs = 1000;
-
     private int Read(Span<byte> response)
     {
         if (response.Length < ReportLength)
@@ -2822,7 +2808,7 @@ public class Joycon
 
         int length;
         bool responseFound;
-        long deadline = Environment.TickCount64 + ResponseTimeoutMs;
+        long writeTs = Stopwatch.GetTimestamp();
 
         do
         {
@@ -2833,7 +2819,7 @@ public class Joycon
             {
                 DebugPrint($"USB command read error: {ErrorMessage()}", DebugType.Comms);
             }
-        } while (Environment.TickCount64 < deadline && !responseFound && length >= 0);
+        } while (Stopwatch.GetElapsedTime(writeTs).TotalMilliseconds < ResponseTimeoutMs && !responseFound && length >= 0);
 
         if (!responseFound)
         {
