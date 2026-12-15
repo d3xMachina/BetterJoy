@@ -8,7 +8,7 @@
  - support for Famicom, NES and N64 controllers
  - added the calibration of the controller with the calibrate button
  - added deadzone, range and anti-deadzone settings
- - updated to .NET 10
+ - updated to .NET 11
  - updated hidapi and packages
  - use HidHide instead of the outdated HIDGuardian
  - instantly connect and disconnect
