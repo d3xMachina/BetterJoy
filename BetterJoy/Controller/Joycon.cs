@@ -206,6 +206,8 @@ public class Joycon
 
     private long _shakedTime;
 
+    private int _dropAfterMs;
+
     private Status _state;
 
     public Status State
@@ -288,6 +290,7 @@ public class Joycon
         Path = path;
         _CommandLength = isUSB ? 64 : 49;
         _MixedComsLength = Math.Max(ReportLength, _CommandLength);
+        _dropAfterMs = IsUSB ? 1500 : 3000;
 
         OutXbox = new OutputControllerXbox360();
         OutXbox.FeedbackReceived += ReceiveRumble;
@@ -1005,7 +1008,7 @@ public class Joycon
         }
 
         // The controller should report back at 60hz or between 60-120hz for the Pro Controller in USB
-        var length = BlockingRead(buf);
+        var length = Read(buf, _dropAfterMs);
 
         if (length < 0)
         {
@@ -1695,7 +1698,7 @@ public class Joycon
 
             var sendRumble = false;
 
-            if (!timeSinceRumble.IsRunning || timeSinceRumble.ElapsedMilliseconds > SendRumbleIntervalMs)
+            if (!timeSinceRumble.IsRunning || timeSinceRumble.ElapsedMilliseconds >= SendRumbleIntervalMs)
             {
                 if (_rumbles.TryDequeue(_rumbleBuf))
                 {
@@ -1708,7 +1711,7 @@ public class Joycon
             var homeLEDOn = Config.HomeLEDOn;
 
             if ((oldHomeLEDOn != homeLEDOn) ||
-                (homeLEDOn && timeSinceHomeLight.ElapsedMilliseconds > SendHomeLightIntervalMs))
+                (homeLEDOn && timeSinceHomeLight.ElapsedMilliseconds >= SendHomeLightIntervalMs))
             {
                 subCommandSent = SetHomeLight(true);
                 timeSinceHomeLight.Restart();
@@ -1735,9 +1738,9 @@ public class Joycon
         Span<byte> buf = stackalloc byte[ReportLength];
         buf.Clear();
 
-        int dropAfterMs = IsUSB ? 1500 : 3000;
         Stopwatch timeSinceError = new();
         Stopwatch timeSinceRequest = new();
+        int errorTimerOffsetMs = 0;
         int reconnectAttempts = 0;
         ReceiveError error = ReceiveError.None;
 
@@ -1769,7 +1772,7 @@ public class Joycon
 
             if (requestPowerOff || requestSetLEDByPadID)
             {
-                if (!timeSinceRequest.IsRunning || timeSinceRequest.ElapsedMilliseconds > 500)
+                if (!timeSinceRequest.IsRunning || timeSinceRequest.ElapsedMilliseconds >= 500)
                 {
                     _pauseSendCommands = true;
                     if (!_sendCommandsPaused)
@@ -1815,7 +1818,7 @@ public class Joycon
 
             // Attempt reconnection, we interrupt the thread send commands to improve the reliability
             // and to avoid thread safety issues with hidapi as we're doing both read/write
-            if (timeSinceError.ElapsedMilliseconds > dropAfterMs)
+            if (timeSinceError.ElapsedMilliseconds + errorTimerOffsetMs >= _dropAfterMs)
             {
                 if (requestPowerOff || (IsUSB && reconnectAttempts >= 3))
                 {
@@ -1857,6 +1860,7 @@ public class Joycon
 
                 ++reconnectAttempts;
                 timeSinceError.Restart();
+                errorTimerOffsetMs = 0;
             }
 
             // Receive controller data
@@ -1871,6 +1875,7 @@ public class Joycon
                     {
                         State = Status.MotionDataOk;
                         timeSinceError.Reset();
+                        errorTimerOffsetMs = 0;
                         reconnectAttempts = 0;
                         _pauseSendCommands = false;
                     }
@@ -1884,8 +1889,13 @@ public class Joycon
                     Log("Disconnected.", LogLevel.Warning);
                     Drop(true, false);
                     break;
+                case ReceiveError.NoData:
+                    // Read timeout
+                    timeSinceError.Start();
+                    errorTimerOffsetMs += _dropAfterMs;
+                    break;
                 default:
-                    // No data read, read error, invalid packet or interrupt
+                    // Read error, invalid packet or interrupt
                     timeSinceError.Start();
                     break;
             }
@@ -2736,7 +2746,7 @@ public class Joycon
         }
     }
 
-    private int ReadImpl(Span<byte> response, int timeoutMilliseconds)
+    private int Read(Span<byte> response, int timeoutMilliseconds = 100)
     {
         if (response.Length < ReportLength)
         {
@@ -2756,9 +2766,7 @@ public class Joycon
         return _device.ReadTimeout(response, ReportLength, timeoutMilliseconds);
     }
 
-    private int BlockingRead(Span<byte> response) => ReadImpl(response, -1);
-
-    private int Read(Span<byte> response) => ReadImpl(response, 100);
+    private int BlockingRead(Span<byte> response) => Read(response, -1);
 
     private int Write(ReadOnlySpan<byte> command)
     {
