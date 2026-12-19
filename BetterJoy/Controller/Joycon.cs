@@ -112,6 +112,8 @@ public class Joycon
     private const int DeviceErroredCode = -100; // custom error
 
     private const int ReportLength = 49;
+    private const int ResponseTimeoutMs = 1000;
+
     private readonly int _CommandLength;
     private readonly int _MixedComsLength; // when the buffer is used for both read and write to hid
 
@@ -487,10 +489,7 @@ public class Joycon
                 GetMAC();
             }
 
-            // set report mode to simple HID mode (fix SPI read not working when controller is already initialized)
-            // do not always send a response so we don't check if there is one
-            SetReportMode(InputReportMode.SimpleHID, false);
-
+            SetReportMode(InputReportMode.StandardFull, false);
             SetLowPowerState(false);
 
             //Make sure we're not actually a retro controller
@@ -509,8 +508,6 @@ public class Joycon
             SetLEDByPlayerNum(PadId);
 
             SetFeatures();
-
-            SetReportMode(InputReportMode.StandardFull);
 
             State = Status.Attached;
 
@@ -893,10 +890,13 @@ public class Joycon
             {
                 //SetMotion(false);
                 //SetRumble(false);
-                var sent = Retry(() => SetReportMode(InputReportMode.SimpleHID));
+                // Turn the LEDs off before leaving standard mode: some controllers
+                // stop answering subcommands once in simple HID mode, which made
+                // every SetPlayerLED retry time out.
+                var sent = Retry(() => SetPlayerLED(0));
                 if (sent)
                 {
-                    Retry(() => SetPlayerLED(0));
+                    Retry(() => SetReportMode(InputReportMode.SimpleHID));
                 }
 
                 // Commented because you need to restart the controller to reconnect in usb again with the following
@@ -2528,7 +2528,8 @@ public class Joycon
             return null;
         }
 
-        for (int tries = 0; tries < 10; tries++)
+        long writeTs = Stopwatch.GetTimestamp();
+        do
         {
             length = Read(responseBuf); //Returns < 1 on error, 0 on timeout
 
@@ -2548,7 +2549,7 @@ public class Joycon
 
                 return response;
             }
-        }
+        } while (Stopwatch.GetElapsedTime(writeTs).TotalMilliseconds < ResponseTimeoutMs);
 
         DebugPrint("No response.", DebugType.Comms);
 
@@ -2828,9 +2829,9 @@ public class Joycon
             return 0;
         }
 
-        int tries = 0;
         int length;
         bool responseFound;
+        long writeTs = Stopwatch.GetTimestamp();
 
         do
         {
@@ -2841,9 +2842,7 @@ public class Joycon
             {
                 DebugPrint($"USB command read error: {ErrorMessage()}", DebugType.Comms);
             }
-
-            ++tries;
-        } while (tries < 10 && !responseFound && length >= 0);
+        } while (Stopwatch.GetElapsedTime(writeTs).TotalMilliseconds < ResponseTimeoutMs && !responseFound && length >= 0);
 
         if (!responseFound)
         {
