@@ -492,7 +492,7 @@ public class UdpServer
         outputData[++outIdx] = ds4.DPad == DpadDirection.West || ds4.DPad == DpadDirection.Northwest || ds4.DPad == DpadDirection.Southwest ? (byte)0xFF : (byte)0;
         outputData[++outIdx] = ds4.DPad == DpadDirection.South || ds4.DPad == DpadDirection.Southwest || ds4.DPad == DpadDirection.Southeast ? (byte)0xFF : (byte)0;
         outputData[++outIdx] = ds4.DPad == DpadDirection.East || ds4.DPad == DpadDirection.Northeast || ds4.DPad == DpadDirection.Southeast ? (byte)0xFF : (byte)0;
-        outputData[++outIdx] = ds4.DPad == DpadDirection.North || ds4.DPad == DpadDirection.Northwest || ds4.DPad == DpadDirection.Northeast ? (byte)0xFF : (byte)0; ;
+        outputData[++outIdx] = ds4.DPad == DpadDirection.North || ds4.DPad == DpadDirection.Northwest || ds4.DPad == DpadDirection.Northeast ? (byte)0xFF : (byte)0;
 
         outputData[++outIdx] = ds4.Square ? (byte)0xFF : (byte)0;
         outputData[++outIdx] = ds4.Cross ? (byte)0xFF : (byte)0;
